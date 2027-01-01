@@ -1,26 +1,346 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import gsap from "gsap";
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { ChamberPhase } from "./chamberTypes";
 import {
   createNewspaperTexture,
-  createWorkstationScreenTexture,
+  drawWorkstationTerminalCanvas,
+  TERMINAL_CANVAS_HEIGHT,
+  TERMINAL_CANVAS_WIDTH,
+  type WorkstationTerminalRenderState,
 } from "./materials";
 
+export interface CentralWorkstationProps {
+  /** Current interaction stage of the chamber experience. */
+  phase: ChamberPhase;
+  /** Triggered when the visitor clicks the idle monitor START interface. */
+  onMonitorActivate?: () => void;
+  /** Triggered once `/start` -> `COMMAND ACCEPTED` -> `INITIALISING...` finishes. */
+  onCommandExecuted?: () => void;
+}
+
 /**
- * Central sculpted research workstation, ergonomic chair, integrated physical keyboard,
- * subtle dark idle display, and folded physical newspaper placeholder.
- * Positioned slightly closer to the visitor's starting point at [0, 0, 0.72].
+ * Central sculpted research workstation, ergonomic chair, sculpted physical keyboard,
+ * interactive dark institutional display, folded newspaper placeholder, and brief typing hands.
+ * Positioned at [0, 0, 0.72].
  */
-export function CentralWorkstation() {
-  const screenTexture = useMemo(() => {
-    const tex = createWorkstationScreenTexture();
+export function CentralWorkstation({
+  phase,
+  onMonitorActivate,
+  onCommandExecuted,
+}: CentralWorkstationProps) {
+  const newspaperTexture = useMemo(() => createNewspaperTexture(), []);
+
+  const screenMaterialRef = useRef<THREE.MeshStandardMaterial>(null);
+  const chinMaterialRef = useRef<THREE.MeshStandardMaterial>(null);
+  const screenSurfaceRef = useRef<{
+    ctx: CanvasRenderingContext2D | null;
+    texture: THREE.CanvasTexture;
+  } | null>(null);
+  const terminalStateRef = useRef<WorkstationTerminalRenderState>({
+    illumination: 0,
+    hoverProgress: 0,
+    startPromptOpacity: 1,
+    commandBlockOpacity: 0,
+    promptOpacity: 0,
+    typedChars: 0,
+    acceptedOpacity: 0,
+    initialisingOpacity: 0,
+    initProgress: 0,
+    cursorVisible: true,
+  });
+  const hoverTargetRef = useRef(0);
+  const dirtyRef = useRef(true);
+  const lastCursorRef = useRef(true);
+  const reducedMotionRef = useRef(false);
+  const onCommandExecutedRef = useRef(onCommandExecuted);
+
+  useEffect(() => {
+    onCommandExecutedRef.current = onCommandExecuted;
+  }, [onCommandExecuted]);
+
+  // Ensure cursor resets if we leave idle (e.g. clicking monitor or unmount)
+  useEffect(() => {
+    if (phase !== "idle") {
+      hoverTargetRef.current = 0;
+      document.body.style.cursor = "auto";
+    }
+    return () => {
+      document.body.style.cursor = "auto";
+    };
+  }, [phase]);
+
+  // Create & bind offscreen terminal CanvasTexture cleanly, handle reduced-motion, and dispose on unmount
+  useEffect(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = TERMINAL_CANVAS_WIDTH;
+    canvas.height = TERMINAL_CANVAS_HEIGHT;
+    const ctx = canvas.getContext("2d");
+
+    const mq =
+      typeof window !== "undefined"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const syncMotionPref = () => {
+      reducedMotionRef.current = Boolean(mq?.matches);
+      dirtyRef.current = true;
+    };
+    syncMotionPref();
+    mq?.addEventListener("change", syncMotionPref);
+
+    if (ctx) {
+      drawWorkstationTerminalCanvas(ctx, terminalStateRef.current);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
     tex.wrapS = THREE.RepeatWrapping;
     tex.repeat.x = -1;
     tex.offset.x = 1;
-    return tex;
+    tex.needsUpdate = true;
+
+    screenSurfaceRef.current = { ctx, texture: tex };
+
+    const mat = screenMaterialRef.current;
+    if (mat) {
+      mat.color.set("#ffffff");
+      mat.map = tex;
+      mat.emissiveMap = tex;
+      mat.emissive.set("#ffffff");
+      mat.needsUpdate = true;
+    }
+
+    return () => {
+      mq?.removeEventListener("change", syncMotionPref);
+      screenSurfaceRef.current = null;
+      if (mat) {
+        mat.map = null;
+        mat.emissiveMap = null;
+        mat.needsUpdate = true;
+      }
+      tex.dispose();
+    };
   }, []);
-  const newspaperTexture = useMemo(() => createNewspaperTexture(), []);
+
+  // Reset terminal cleanly back to Stage 1 idle START state when returning to idle/waking
+  useEffect(() => {
+    if (phase !== "waking" && phase !== "idle") return;
+    const termState = terminalStateRef.current;
+    termState.illumination = 0;
+    termState.hoverProgress = 0;
+    termState.startPromptOpacity = 1;
+    termState.commandBlockOpacity = 0;
+    termState.promptOpacity = 0;
+    termState.typedChars = 0;
+    termState.acceptedOpacity = 0;
+    termState.initialisingOpacity = 0;
+    termState.initProgress = 0;
+    dirtyRef.current = true;
+  }, [phase]);
+
+  // Run Stage 2 automated command entry when visitor clicks the monitor (`phase === "typing"`)
+  // and sustain `INITIALISING HUMAN FUTURES ARCHIVE...` smoothly through Stage 3 zoom (`zooming_in`).
+  useEffect(() => {
+    if (phase !== "typing" && phase !== "zooming_in") return;
+
+    const termState = terminalStateRef.current;
+    const markDirty = () => {
+      dirtyRef.current = true;
+    };
+
+    if (phase === "zooming_in") {
+      termState.illumination = 1;
+      termState.hoverProgress = 0;
+      termState.startPromptOpacity = 0;
+      termState.commandBlockOpacity = 0;
+      termState.initialisingOpacity = 1;
+      markDirty();
+
+      const tween = gsap.to(termState, {
+        initProgress: 1,
+        duration: 1.2,
+        ease: "power1.out",
+        onUpdate: markDirty,
+      });
+
+      return () => {
+        tween.kill();
+      };
+    }
+
+    if (reducedMotionRef.current) {
+      let midTimer = 0;
+      let endTimer = 0;
+      termState.illumination = 1;
+      termState.hoverProgress = 0;
+      termState.startPromptOpacity = 0;
+      termState.commandBlockOpacity = 1;
+      termState.promptOpacity = 1;
+      termState.typedChars = 6;
+      termState.acceptedOpacity = 1;
+      markDirty();
+
+      midTimer = window.setTimeout(() => {
+        termState.commandBlockOpacity = 0;
+        termState.initialisingOpacity = 1;
+        termState.initProgress = 0.72;
+        markDirty();
+      }, 420);
+
+      endTimer = window.setTimeout(() => {
+        onCommandExecutedRef.current?.();
+      }, 850);
+
+      return () => {
+        window.clearTimeout(midTimer);
+        window.clearTimeout(endTimer);
+      };
+    }
+
+    const tl = gsap.timeline({ onUpdate: markDirty });
+
+    // 1. Gently illuminate monitor, crossfade START out, reveal `> /start` directly
+    tl.call(
+      () => {
+        termState.commandBlockOpacity = 1;
+        markDirty();
+      },
+      undefined,
+      0
+    )
+      .to(
+        termState,
+        {
+          illumination: 1,
+          hoverProgress: 0,
+          startPromptOpacity: 0,
+          duration: 0.24,
+          ease: "power2.out",
+        },
+        0
+      )
+      .to(
+        termState,
+        {
+          promptOpacity: 1,
+          duration: 0.16,
+          ease: "sine.out",
+        },
+        0.10
+      )
+      .to(
+        termState,
+        {
+          typedChars: 6,
+          duration: 0.18,
+          ease: "none",
+        },
+        0.22
+      )
+      // 2. Display COMMAND ACCEPTED
+      .to(
+        termState,
+        {
+          acceptedOpacity: 1,
+          duration: 0.20,
+          ease: "power2.out",
+        },
+        0.48
+      )
+      // 3. Display INITIALISING HUMAN FUTURES ARCHIVE...
+      .to(
+        termState,
+        {
+          commandBlockOpacity: 0,
+          duration: 0.28,
+          ease: "sine.inOut",
+        },
+        0.96
+      )
+      .to(
+        termState,
+        {
+          initialisingOpacity: 1,
+          duration: 0.30,
+          ease: "power2.out",
+        },
+        1.14
+      )
+      .to(
+        termState,
+        {
+          initProgress: 0.72,
+          duration: 0.65,
+          ease: "power1.out",
+        },
+        1.20
+      )
+      // 4. Hand off seamlessly into camera zoom into monitor
+      .call(
+        () => {
+          onCommandExecutedRef.current?.();
+        },
+        undefined,
+        1.62
+      );
+
+    return () => {
+      tl.kill();
+    };
+  }, [phase]);
+
+  // Smooth hover easing + restrained cursor blink & canvas texture updates only when dirty
+  useFrame(({ clock }, delta) => {
+    const termState = terminalStateRef.current;
+
+    const targetHover = phase === "idle" ? hoverTargetRef.current : 0;
+    if (Math.abs(termState.hoverProgress - targetHover) > 0.004) {
+      const dt = Math.min(delta, 0.05);
+      termState.hoverProgress = THREE.MathUtils.lerp(
+        termState.hoverProgress,
+        targetHover,
+        1 - Math.exp(-10 * dt)
+      );
+      dirtyRef.current = true;
+    }
+
+    const isTypingOrComplete =
+      termState.promptOpacity > 0.2 && termState.acceptedOpacity < 0.4;
+    const cursorNow = reducedMotionRef.current
+      ? true
+      : isTypingOrComplete
+        ? true
+        : Math.floor(clock.elapsedTime / 0.56) % 2 === 0;
+
+    if (cursorNow !== lastCursorRef.current) {
+      lastCursorRef.current = cursorNow;
+      termState.cursorVisible = cursorNow;
+      dirtyRef.current = true;
+    }
+
+    if (!dirtyRef.current) return;
+    dirtyRef.current = false;
+
+    const surface = screenSurfaceRef.current;
+    if (surface?.ctx) {
+      drawWorkstationTerminalCanvas(surface.ctx, termState);
+      surface.texture.needsUpdate = true;
+    }
+
+    if (screenMaterialRef.current) {
+      screenMaterialRef.current.emissiveIntensity =
+        0.78 + termState.illumination * 0.48 + termState.hoverProgress * 0.16;
+    }
+    if (chinMaterialRef.current) {
+      chinMaterialRef.current.emissiveIntensity =
+        0.28 + termState.illumination * 0.28 + termState.hoverProgress * 0.12;
+    }
+  });
 
   // Sculpted wide curved research console deck (swept front arc, chamfered metallic trim band, & under-chassis)
   const { tabletopGeometry, bezelRimGeometry, underChassisGeometry } = useMemo(() => {
@@ -249,9 +569,9 @@ export function CentralWorkstation() {
           <boxGeometry args={[0.45, 0.004, 0.174]} />
           <meshStandardMaterial color="#46505e" roughness={0.34} metalness={0.76} />
         </mesh>
-        <mesh position={[0.02, 0.7505, 0.228]}>
-          <boxGeometry args={[0.422, 0.002, 0.154]} />
-          <meshStandardMaterial color="#0c0f14" roughness={0.85} metalness={0.1} />
+        <mesh position={[0.02, 0.7505, 0.228]} receiveShadow>
+          <boxGeometry args={[0.426, 0.002, 0.158]} />
+          <meshStandardMaterial color="#0b0e13" roughness={0.85} metalness={0.14} />
         </mesh>
         <IntegratedKeyboard position={[0.02, 0.7515, 0.228]} />
 
@@ -277,15 +597,34 @@ export function CentralWorkstation() {
             <meshStandardMaterial color="#343b46" roughness={0.38} metalness={0.74} />
           </mesh>
 
-          {/* Curved display wing & restrained dark-graphite idle research interface */}
+          {/* Curved display wing & restrained dark-graphite interactive research interface */}
           <group position={[0, 0.36, 0.012]} rotation={[-0.05, 0, 0]}>
             {/* Active inner curved screen surface (facing +Z) */}
-            <mesh geometry={curvedDisplayGeometry}>
+            <mesh
+              geometry={curvedDisplayGeometry}
+              onPointerOver={(e) => {
+                if (phase !== "idle") return;
+                e.stopPropagation();
+                hoverTargetRef.current = 1;
+                document.body.style.cursor = "pointer";
+              }}
+              onPointerOut={() => {
+                hoverTargetRef.current = 0;
+                document.body.style.cursor = "auto";
+              }}
+              onClick={(e) => {
+                if (phase !== "idle" || e.delta > 6) return;
+                e.stopPropagation();
+                hoverTargetRef.current = 0;
+                document.body.style.cursor = "auto";
+                onMonitorActivate?.();
+              }}
+            >
               <meshStandardMaterial
-                map={screenTexture}
-                emissiveMap={screenTexture}
-                emissive="#ffffff"
-                emissiveIntensity={0.88}
+                ref={screenMaterialRef}
+                color="#0b0e14"
+                emissive="#000000"
+                emissiveIntensity={0.78}
                 roughness={0.28}
                 metalness={0.08}
                 side={THREE.BackSide}
@@ -304,9 +643,10 @@ export function CentralWorkstation() {
             <mesh position={[0, -0.212, 0.004]}>
               <boxGeometry args={[0.24, 0.003, 0.004]} />
               <meshStandardMaterial
+                ref={chinMaterialRef}
                 color="#9bb0c4"
                 emissive="#8ba2b8"
-                emissiveIntensity={0.32}
+                emissiveIntensity={0.28}
               />
             </mesh>
           </group>
@@ -326,74 +666,372 @@ export function CentralWorkstation() {
   );
 }
 
+interface KeyPlacement {
+  x: number;
+  z: number;
+  units: number;
+  row: number;
+  tone: "alpha" | "mod";
+  isSpacebar?: boolean;
+}
+
+const KEY_UNIT_X = 0.0252;
+const KEY_UNIT_Z = 0.0250;
+const KEY_GAP = 0.0038;
+const KEY_DEPTH = KEY_UNIT_Z - KEY_GAP;
+const KEY_HEIGHT = 0.0102;
+const ROW_TILTS = [-0.048, -0.022, 0.0, 0.024, 0.032];
+
 /**
- * Integrated physical keyboard recessed into a clean matte bezel with instanced physical keycaps.
- * Zero RGB glow.
+ * Generates a realistic sculpted PBT keycap geometry with rounded corners, tapered walls,
+ * smooth upper shoulder chamfer, and a concave top dish (or convex thumb bar for the spacebar).
  */
-function IntegratedKeyboard({ position }: { position: [number, number, number] }) {
-  const keysRef = useRef<THREE.InstancedMesh>(null);
-  const rows = 5;
-  const cols = 14;
-  const totalKeys = rows * cols;
+function createSculptedKeycapGeometry(
+  units: number,
+  isSpacebar = false
+): THREE.BufferGeometry {
+  const w = units * KEY_UNIT_X - KEY_GAP;
+  const d = KEY_DEPTH;
+  const h = KEY_HEIGHT;
+  const segX = Math.max(10, Math.round(units * 10));
+  const segY = 5;
+  const segZ = 10;
 
-  useEffect(() => {
-    const mesh = keysRef.current;
-    if (!mesh) return;
-    const dummy = new THREE.Object3D();
-    let idx = 0;
+  const raw = new THREE.BoxGeometry(1, 1, 1, segX, segY, segZ);
+  const pos = raw.attributes.position;
+  const rBase = 0.0022;
 
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        // Spacebar cluster on bottom row
-        if (r === rows - 1 && c >= 4 && c <= 8) {
-          if (c === 6) {
-            dummy.position.set(
-              (c - (cols - 1) / 2) * 0.027,
-              0.0045,
-              (r - (rows - 1) / 2) * 0.025
-            );
-            dummy.scale.set(4.8, 1, 1);
-            dummy.updateMatrix();
-            mesh.setMatrixAt(idx++, dummy.matrix);
-          } else {
-            dummy.position.set(0, -1, 0);
-            dummy.scale.set(0.001, 0.001, 0.001);
-            dummy.updateMatrix();
-            mesh.setMatrixAt(idx++, dummy.matrix);
-          }
-          continue;
-        }
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i); // [-0.5, 0.5]
+    const vy = pos.getY(i); // [-0.5, 0.5]
+    const vz = pos.getZ(i); // [-0.5, 0.5]
 
-        dummy.position.set(
-          (c - (cols - 1) / 2) * 0.027,
-          0.0045,
-          (r - (rows - 1) / 2) * 0.025
-        );
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(idx++, dummy.matrix);
+    const t = vy + 0.5; // 0 at base skirt, 1 at top plateau
+    const ux = vx * 2;
+    const uz = vz * 2;
+    const edgeFactor = Math.max(Math.abs(ux), Math.abs(uz));
+
+    // Trapezoidal side-wall taper plus subtle upper-rim lip chamfer
+    const wallTaper = 1.0 - 0.16 * Math.pow(t, 0.88);
+    const lipCurve = t > 0.82 ? Math.pow((t - 0.82) / 0.18, 2) * 0.0007 : 0;
+    const curW = Math.max(0.004, w * wallTaper - lipCurve * 2);
+    const curD = Math.max(0.004, d * wallTaper - lipCurve * 2);
+
+    let px = vx * curW;
+    let pz = vz * curD;
+
+    // Smooth rounded corners in XZ
+    const halfW = curW * 0.5;
+    const halfD = curD * 0.5;
+    const cornerR = Math.min(rBase, halfW * 0.45, halfD * 0.45);
+    const innerX = Math.max(0.0001, halfW - cornerR);
+    const innerZ = Math.max(0.0001, halfD - cornerR);
+    const cx = THREE.MathUtils.clamp(px, -innerX, innerX);
+    const cz = THREE.MathUtils.clamp(pz, -innerZ, innerZ);
+    const dx = px - cx;
+    const dz = pz - cz;
+    const dist = Math.hypot(dx, dz);
+    if (dist > cornerR) {
+      const scale = cornerR / dist;
+      px = cx + dx * scale;
+      pz = cz + dz * scale;
+    }
+
+    let py = t * h;
+    if (t > 0.82) {
+      // Softly round top perimeter edge highlight
+      const shoulderDrop =
+        Math.pow(Math.max(0, (edgeFactor - 0.78) / 0.22), 2) * 0.00042;
+      py -= shoulderDrop * ((t - 0.82) / 0.18);
+    }
+
+    if (t > 0.99) {
+      // Zero at all 4 perimeter edges for a watertight weld with side walls
+      const edgeEnv = (1 - ux * ux) * (1 - uz * uz);
+      if (isSpacebar) {
+        // Gentle ergonomic convex thumb curve along full bar
+        const spaceEnv = (1 - Math.pow(ux, 6)) * (1 - uz * uz);
+        py += 0.0011 * spaceEnv;
+      } else {
+        // Subtle 1.35mm concave fingertip dish
+        py -= 0.00135 * edgeEnv;
       }
     }
-    mesh.instanceMatrix.needsUpdate = true;
+
+    pos.setXYZ(i, px, py, pz);
+  }
+
+  const merged = mergeVertices(raw, 1e-6);
+  raw.dispose();
+  merged.computeVertexNormals();
+  return merged;
+}
+
+/**
+ * Generates an ANSI 60% compact workstation key layout (5 rows x 15.0u wide).
+ */
+function buildWorkstationKeyLayout(): KeyPlacement[] {
+  const rows: Array<Array<{ units: number; tone: "alpha" | "mod"; isSpacebar?: boolean }>> = [
+    [
+      { units: 1.0, tone: "mod" },
+      ...Array.from({ length: 12 }, () => ({ units: 1.0, tone: "alpha" as const })),
+      { units: 2.0, tone: "mod" },
+    ],
+    [
+      { units: 1.5, tone: "mod" },
+      ...Array.from({ length: 12 }, () => ({ units: 1.0, tone: "alpha" as const })),
+      { units: 1.5, tone: "mod" },
+    ],
+    [
+      { units: 1.75, tone: "mod" },
+      ...Array.from({ length: 11 }, () => ({ units: 1.0, tone: "alpha" as const })),
+      { units: 2.25, tone: "mod" },
+    ],
+    [
+      { units: 2.25, tone: "mod" },
+      ...Array.from({ length: 10 }, () => ({ units: 1.0, tone: "alpha" as const })),
+      { units: 1.75, tone: "mod" },
+      { units: 1.0, tone: "mod" },
+    ],
+    [
+      { units: 1.25, tone: "mod" },
+      { units: 1.25, tone: "mod" },
+      { units: 1.25, tone: "mod" },
+      { units: 6.25, tone: "alpha", isSpacebar: true },
+      { units: 1.25, tone: "mod" },
+      { units: 1.25, tone: "mod" },
+      { units: 1.25, tone: "mod" },
+      { units: 1.25, tone: "mod" },
+    ],
+  ];
+
+  const placements: KeyPlacement[] = [];
+  rows.forEach((rowKeys, rIdx) => {
+    let cursorU = -7.5;
+    const z = (rIdx - 2) * KEY_UNIT_Z;
+    rowKeys.forEach((k) => {
+      const centerU = cursorU + k.units * 0.5;
+      placements.push({
+        x: centerU * KEY_UNIT_X,
+        z,
+        units: k.units,
+        row: rIdx,
+        tone: k.tone,
+        isSpacebar: k.isSpacebar,
+      });
+      cursorU += k.units;
+    });
+  });
+
+  return placements;
+}
+
+/**
+ * Integrated physical research keyboard with CNC brushed-metal unibody frame, recessed
+ * anodized switch plate, sculpted rounded-corner concave keycaps, and properly sized
+ * modifier, Enter, Shift, Backspace, Tab, and convex Spacebar geometry. Zero RGB glow.
+ */
+function IntegratedKeyboard({ position }: { position: [number, number, number] }) {
+  const alpha1uRef = useRef<THREE.InstancedMesh>(null);
+  const mod125uRef = useRef<THREE.InstancedMesh>(null);
+
+  const {
+    frameGeometry,
+    innerTrimGeometry,
+    keycapsByWidth,
+    alpha1uKeys,
+    mod125uKeys,
+    individualKeys,
+  } = useMemo(() => {
+    const buildRoundedRectPath = (w: number, d: number, r: number) => {
+      const p = new THREE.Shape();
+      p.moveTo(-w / 2 + r, -d / 2);
+      p.lineTo(w / 2 - r, -d / 2);
+      p.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
+      p.lineTo(w / 2, d / 2 - r);
+      p.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2);
+      p.lineTo(-w / 2 + r, d / 2);
+      p.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r);
+      p.lineTo(-w / 2, -d / 2 + r);
+      p.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
+      return p;
+    };
+
+    // Brushed-metal unibody frame with cutout well around key matrix
+    const frameShape = buildRoundedRectPath(0.414, 0.150, 0.010);
+    const wellHole = new THREE.Path();
+    const wellW = 0.382;
+    const wellD = 0.128;
+    const wellR = 0.005;
+    wellHole.moveTo(-wellW / 2 + wellR, -wellD / 2);
+    wellHole.lineTo(wellW / 2 - wellR, -wellD / 2);
+    wellHole.quadraticCurveTo(wellW / 2, -wellD / 2, wellW / 2, -wellD / 2 + wellR);
+    wellHole.lineTo(wellW / 2, wellD / 2 - wellR);
+    wellHole.quadraticCurveTo(wellW / 2, wellD / 2, wellW / 2 - wellR, wellD / 2);
+    wellHole.lineTo(-wellW / 2 + wellR, wellD / 2);
+    wellHole.quadraticCurveTo(-wellW / 2, wellD / 2, -wellW / 2, wellD / 2 - wellR);
+    wellHole.lineTo(-wellW / 2, -wellD / 2 + wellR);
+    wellHole.quadraticCurveTo(-wellW / 2, -wellD / 2, -wellW / 2 + wellR, -wellD / 2);
+    frameShape.holes.push(wellHole);
+
+    const frameGeom = new THREE.ExtrudeGeometry(frameShape, {
+      depth: 0.0075,
+      bevelEnabled: true,
+      bevelThickness: 0.0016,
+      bevelSize: 0.0016,
+      bevelSegments: 3,
+      curveSegments: 18,
+    });
+    frameGeom.rotateX(-Math.PI / 2);
+    frameGeom.computeVertexNormals();
+
+    // Fine chamfered inner bezel collar surrounding the switch well
+    const trimOuter = buildRoundedRectPath(0.387, 0.133, 0.006);
+    trimOuter.holes.push(wellHole);
+    const trimGeom = new THREE.ExtrudeGeometry(trimOuter, {
+      depth: 0.0022,
+      bevelEnabled: false,
+      curveSegments: 16,
+    });
+    trimGeom.rotateX(-Math.PI / 2);
+    trimGeom.computeVertexNormals();
+
+    const widths: Record<string, THREE.BufferGeometry> = {
+      "1.0": createSculptedKeycapGeometry(1.0),
+      "1.25": createSculptedKeycapGeometry(1.25),
+      "1.5": createSculptedKeycapGeometry(1.5),
+      "1.75": createSculptedKeycapGeometry(1.75),
+      "2.0": createSculptedKeycapGeometry(2.0),
+      "2.25": createSculptedKeycapGeometry(2.25),
+      "6.25": createSculptedKeycapGeometry(6.25, true),
+    };
+
+    const allKeys = buildWorkstationKeyLayout();
+    const alpha1u = allKeys.filter((k) => k.units === 1.0 && k.tone === "alpha");
+    const mod125u = allKeys.filter((k) => k.units === 1.25);
+    const individual = allKeys.filter(
+      (k) => !(k.units === 1.0 && k.tone === "alpha") && k.units !== 1.25
+    );
+
+    return {
+      frameGeometry: frameGeom,
+      innerTrimGeometry: trimGeom,
+      keycapsByWidth: widths,
+      alpha1uKeys: alpha1u,
+      mod125uKeys: mod125u,
+      individualKeys: individual,
+    };
   }, []);
 
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+
+    const alphaMesh = alpha1uRef.current;
+    if (alphaMesh) {
+      alpha1uKeys.forEach((k, idx) => {
+        dummy.position.set(k.x, 0.0018, k.z);
+        dummy.rotation.set(ROW_TILTS[k.row] ?? 0, 0, 0);
+        dummy.scale.set(1, k.row === 0 ? 1.06 : 1.0, 1);
+        dummy.updateMatrix();
+        alphaMesh.setMatrixAt(idx, dummy.matrix);
+      });
+      alphaMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    const modMesh = mod125uRef.current;
+    if (modMesh) {
+      mod125uKeys.forEach((k, idx) => {
+        dummy.position.set(k.x, 0.0018, k.z);
+        dummy.rotation.set(ROW_TILTS[k.row] ?? 0, 0, 0);
+        dummy.scale.set(1, 1.0, 1);
+        dummy.updateMatrix();
+        modMesh.setMatrixAt(idx, dummy.matrix);
+      });
+      modMesh.instanceMatrix.needsUpdate = true;
+    }
+  }, [alpha1uKeys, mod125uKeys]);
+
   return (
-    <group position={position} rotation={[0.04, 0, 0]}>
-      {/* Recessed anodized aluminum frame */}
-      <mesh position={[0, 0.001, 0]} receiveShadow>
-        <boxGeometry args={[0.41, 0.008, 0.146]} />
-        <meshStandardMaterial color="#2b313b" roughness={0.42} metalness={0.68} />
+    <group position={position} rotation={[0.045, 0, 0]} name="integrated-keyboard">
+      {/* Recessed matte dark anodized switch-plate trough catching inter-key shadows */}
+      <mesh position={[0, 0.0016, 0]} receiveShadow>
+        <boxGeometry args={[0.386, 0.0024, 0.132]} />
+        <meshStandardMaterial color="#0b0d12" roughness={0.86} metalness={0.20} />
       </mesh>
-      {/* Dark key-well bed */}
-      <mesh position={[0, 0.004, 0]}>
-        <boxGeometry args={[0.39, 0.004, 0.132]} />
-        <meshStandardMaterial color="#0e1014" roughness={0.85} metalness={0.1} />
+
+      {/* Brushed-metal CNC outer unibody enclosure */}
+      <mesh geometry={frameGeometry} position={[0, 0.0008, 0]} castShadow receiveShadow>
+        <meshStandardMaterial
+          color="#464f5e"
+          roughness={0.30}
+          metalness={0.82}
+          envMapIntensity={0.88}
+        />
       </mesh>
-      {/* Physical matte charcoal keycaps */}
-      <instancedMesh ref={keysRef} args={[undefined, undefined, totalKeys]} castShadow>
-        <boxGeometry args={[0.022, 0.006, 0.020]} />
-        <meshStandardMaterial color="#1b1f26" roughness={0.62} metalness={0.22} />
+
+      {/* Subtle darker anodized inner bezel collar */}
+      <mesh geometry={innerTrimGeometry} position={[0, 0.0072, 0]} receiveShadow>
+        <meshStandardMaterial
+          color="#242a34"
+          roughness={0.42}
+          metalness={0.68}
+          envMapIntensity={0.7}
+        />
+      </mesh>
+
+      {/* Sculpted 1u matte charcoal alpha keycaps (instanced) */}
+      <instancedMesh
+        ref={alpha1uRef}
+        args={[keycapsByWidth["1.0"], undefined, alpha1uKeys.length]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color="#232833"
+          roughness={0.66}
+          metalness={0.08}
+          envMapIntensity={0.45}
+        />
       </instancedMesh>
+
+      {/* Sculpted 1.25u bottom-row modifier keycaps (instanced) */}
+      <instancedMesh
+        ref={mod125uRef}
+        args={[keycapsByWidth["1.25"], undefined, mod125uKeys.length]}
+        castShadow
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color="#181c24"
+          roughness={0.62}
+          metalness={0.12}
+          envMapIntensity={0.48}
+        />
+      </instancedMesh>
+
+      {/* Properly proportioned wide modifier, Enter, Shift, Backspace, Tab, and Spacebar keycaps */}
+      {individualKeys.map((k, idx) => {
+        const geom = keycapsByWidth[k.units.toFixed(2)] ?? keycapsByWidth[k.units.toFixed(1)];
+        const isAlphaTone = k.tone === "alpha";
+        return (
+          <mesh
+            key={idx}
+            geometry={geom}
+            position={[k.x, 0.0018, k.z]}
+            rotation={[ROW_TILTS[k.row] ?? 0, 0, 0]}
+            scale={[1, k.row === 0 ? 1.06 : 1.0, 1]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial
+              color={isAlphaTone ? "#232833" : "#181c24"}
+              roughness={isAlphaTone ? 0.66 : 0.62}
+              metalness={isAlphaTone ? 0.08 : 0.12}
+              envMapIntensity={0.46}
+            />
+          </mesh>
+        );
+      })}
     </group>
   );
 }

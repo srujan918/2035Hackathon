@@ -7,7 +7,9 @@ const ResearchChamberScene = dynamic(
     import("./ResearchChamberScene").then((mod) => mod.ResearchChamberScene),
   {
     ssr: false,
-    loading: () => <div className="h-screen w-screen bg-black" />,
+    loading: () => (
+      <div className="h-[100svh] w-full max-w-none overflow-x-clip overflow-y-clip bg-void" />
+    ),
   }
 );
 

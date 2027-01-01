@@ -1,11 +1,40 @@
-@import "tailwindcss";
+/* Hallmark · Sovereign Basalt & Optical Titanium · custom · app scope · hero: 3D Research Chamber · focus: instant #c8d6e6 · fonts: DM Sans, Barlow Semi Condensed, IBM Plex Mono */
+/* Hallmark · pre-emit critique: P5 H4 E5 S5 R5 V5 · weakest: H, phase 1 unifies typography, surface ramp, and mobile nav collision without altering 3D geometry */
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background-color: #000000;
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss";
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+@import "./tokens.css";
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100svh;
+    max-width: none;
+    overflow-x: clip;
+    overflow-y: clip;
+    background-color: var(--color-void);
+    color: var(--color-ink);
+    color-scheme: dark;
+    caret-color: var(--color-titanium);
+    scrollbar-color: var(--color-rule-strong) var(--color-void);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background-color: var(--color-elevated);
+    color: var(--color-ink);
+  }
 }

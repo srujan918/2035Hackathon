@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -171,10 +171,19 @@ export function ParticleBrainExhibit({
 }) {
   const pointsRef = useRef<THREE.Points>(null);
   const linesRef = useRef<THREE.LineSegments>(null);
+  const lineMatRef = useRef<THREE.LineBasicMaterial>(null);
+  const exhibitLightRef = useRef<THREE.PointLight>(null);
+  const plinthRingMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const spriteTexture = useMemo(() => createParticleSpriteTexture(), []);
   const { scene: brainGlbScene } = useGLTF(BRAIN_GLB_PATH);
 
-  const { particlePositions, basePositions, particleColors, linePositions } = useMemo(() => {
+  const {
+    particlePositions,
+    basePositions,
+    particleColors,
+    baseColors,
+    linePositions,
+  } = useMemo(() => {
     const rand = createRng(2035);
 
     const getGeometry = (meshName: string): THREE.BufferGeometry | null => {
@@ -192,12 +201,12 @@ export function ParticleBrainExhibit({
     const colList: number[] = [];
     const nodes: THREE.Vector3[] = [];
 
-    const cCrown = new THREE.Color("#f3f7fb");
-    const cWall = new THREE.Color("#b4c6d8");
-    const cSulcus = new THREE.Color("#313e4c");
-    const cCerebBright = new THREE.Color("#d0deeb");
-    const cCerebDark = new THREE.Color("#4e6073");
-    const cStem = new THREE.Color("#9db2c6");
+    const cCrown = new THREE.Color("#ece8de");
+    const cWall = new THREE.Color("#bbc7d6");
+    const cSulcus = new THREE.Color("#3b4654");
+    const cCerebBright = new THREE.Color("#d8dfe6");
+    const cCerebDark = new THREE.Color("#4e5b6b");
+    const cStem = new THREE.Color("#a0aec0");
 
     const pushPoint = (
       rasX: number,
@@ -341,35 +350,80 @@ export function ParticleBrainExhibit({
     }
 
     const posArr = new Float32Array(posList);
+    const colArr = new Float32Array(colList);
     return {
       particlePositions: posArr,
       basePositions: new Float32Array(posArr),
-      particleColors: new Float32Array(colList),
+      particleColors: colArr,
+      baseColors: new Float32Array(colArr),
       linePositions: new Float32Array(lineCoords),
     };
   }, [brainGlbScene]);
 
-  // Subtle understated idle breathing & slow drift (no cursor interaction)
+  const reducedMotionRef = useRef(false);
+
+  // Track reduced-motion preference outside render via matchMedia listener
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      reducedMotionRef.current = mq.matches;
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  // Calm scientific museum exhibit: fixed cool silver + warm alabaster cortical palette
+  // with subtle luminance breathing (no RGB hue cycling)
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
+    const reduce = reducedMotionRef.current;
+    const breath = reduce ? 1.0 : 0.94 + Math.sin(t * 0.65) * 0.06;
+
     if (pointsRef.current) {
       const attr = pointsRef.current.geometry.attributes.position as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
+      const colAttr = pointsRef.current.geometry.attributes.color as THREE.BufferAttribute;
+      const colArr = colAttr.array as Float32Array;
+
       for (let i = 0; i < arr.length; i += 3) {
         const bx = basePositions[i];
         const by = basePositions[i + 1];
         const bz = basePositions[i + 2];
-        const phase = bx * 14 + by * 11 + bz * 9;
-        const pulse = 1 + Math.sin(t * 0.72 + phase) * 0.006;
-        arr[i] = bx * pulse;
-        arr[i + 1] = by * pulse + Math.sin(t * 0.52 + phase) * 0.0011;
-        arr[i + 2] = bz * pulse;
+
+        if (reduce) {
+          arr[i] = bx;
+          arr[i + 1] = by;
+          arr[i + 2] = bz;
+        } else {
+          const pPhase = bx * 14 + by * 11 + bz * 9;
+          const pulse = 1 + Math.sin(t * 0.58 + pPhase) * 0.0038;
+          arr[i] = bx * pulse;
+          arr[i + 1] = by * pulse + Math.sin(t * 0.44 + pPhase) * 0.0007;
+          arr[i + 2] = bz * pulse;
+        }
+
+        colArr[i] = Math.min(1, baseColors[i] * breath);
+        colArr[i + 1] = Math.min(1, baseColors[i + 1] * breath);
+        colArr[i + 2] = Math.min(1, baseColors[i + 2] * breath);
       }
       attr.needsUpdate = true;
-      pointsRef.current.rotation.y = Math.sin(t * 0.14) * 0.05;
+      colAttr.needsUpdate = true;
+      const gentleYaw = reduce ? 0 : Math.sin(t * 0.12) * 0.035;
+      pointsRef.current.rotation.y = gentleYaw;
+      if (linesRef.current) {
+        linesRef.current.rotation.y = gentleYaw;
+      }
     }
-    if (linesRef.current) {
-      linesRef.current.rotation.y = Math.sin(t * 0.14) * 0.05;
+    if (lineMatRef.current) {
+      lineMatRef.current.opacity = reduce ? 0.14 : 0.13 + Math.sin(t * 0.65) * 0.025;
+    }
+    if (exhibitLightRef.current) {
+      exhibitLightRef.current.intensity = reduce ? 0.36 : 0.34 + Math.sin(t * 0.65) * 0.04;
+    }
+    if (plinthRingMatRef.current) {
+      plinthRingMatRef.current.emissiveIntensity = reduce ? 0.14 : 0.12 + Math.sin(t * 0.65) * 0.03;
     }
   });
 
@@ -377,6 +431,8 @@ export function ParticleBrainExhibit({
   const caseW = 0.76;
   const caseH = 0.78;
   const caseCenterY = 0.90 + caseH / 2;
+  // Orient brain model's anterior (+Z local) toward room -X (LEFT side of the chamber)
+  const localLeftFacingYaw = -Math.PI / 2 - rotationY;
 
   return (
     <group position={position} rotation={[0, rotationY, 0]} name="particle-brain-exhibit">
@@ -404,15 +460,28 @@ export function ParticleBrainExhibit({
         <meshStandardMaterial color="#0d1117" roughness={0.65} metalness={0.35} />
       </mesh>
 
-      {/* Restrained plinth perimeter ring inside glass case floor */}
+      {/* Restrained brushed-titanium inner vitrine perimeter ring */}
       <mesh position={[0, 0.904, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.265, 0.275, 48]} />
         <meshStandardMaterial
-          color="#a4b8cb"
-          emissive="#8ea5bc"
-          emissiveIntensity={0.26}
+          ref={plinthRingMatRef}
+          color="#96a4b5"
+          emissive="#7e8fa3"
+          emissiveIntensity={0.14}
+          roughness={0.38}
+          metalness={0.72}
         />
       </mesh>
+
+      {/* Subtle restrained cool museum illumination inside vitrine */}
+      <pointLight
+        ref={exhibitLightRef}
+        position={[0, caseCenterY, 0]}
+        intensity={0.36}
+        distance={1.65}
+        decay={1.8}
+        color="#dce6f0"
+      />
 
       {/* Frameless Museum Glass Display Enclosure (rear-only slim supports, clear unobstructed front) */}
       <group position={[0, caseCenterY, 0]}>
@@ -456,8 +525,8 @@ export function ParticleBrainExhibit({
         </mesh>
       </group>
 
-      {/* Suspended Anatomical Particle Brain (slightly pitched forward 3/4 to reveal fissure + lobes) */}
-      <group position={[0, caseCenterY + 0.01, 0]} rotation={[0.16, -0.26, 0]}>
+      {/* Suspended Anatomical Particle Brain facing LEFT side of room (-X) */}
+      <group position={[0, caseCenterY + 0.01, 0]} rotation={[0, localLeftFacingYaw, 0]}>
         <points ref={pointsRef}>
           <bufferGeometry>
             <bufferAttribute
@@ -468,7 +537,7 @@ export function ParticleBrainExhibit({
           </bufferGeometry>
           <pointsMaterial
             map={spriteTexture}
-            size={0.0074}
+            size={0.0076}
             sizeAttenuation
             vertexColors
             transparent
@@ -487,9 +556,10 @@ export function ParticleBrainExhibit({
             />
           </bufferGeometry>
           <lineBasicMaterial
-            color="#98aec4"
+            ref={lineMatRef}
+            color="#a9bacd"
             transparent
-            opacity={0.13}
+            opacity={0.14}
             depthWrite={false}
           />
         </lineSegments>

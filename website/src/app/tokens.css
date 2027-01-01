@@ -1,0 +1,301 @@
+/* Sovereign Basalt & Optical Titanium — Centralized Design Tokens (Phase 1) */
+
+:root {
+  /* Deep tinted obsidian & architectural basalt surfaces */
+  --color-void: #0b0d11;
+  --color-eyelid: #080a0e;
+  --color-obsidian: #0f1218;
+  --color-panel: #12151c;
+  --color-elevated: #191e28;
+
+  /* Hairlines & restrained titanium highlights */
+  --color-rule: rgba(226, 232, 240, 0.12);
+  --color-rule-strong: rgba(226, 232, 240, 0.28);
+  --color-titanium: #cfd6df;
+
+  /* Typography ink hierarchy & monolithic CTA */
+  --color-ink: #eef1f4;
+  --color-ink-secondary: #b6c0cc;
+  --color-ink-muted: #7b8796;
+  --color-cta-bg: #e4e9ef;
+  --color-cta-ink: #0b0d11;
+
+  /* Scenario accents */
+  --color-augmented: #78cbbf;
+  --color-adaptive: #a4b3ec;
+  --color-dependent: #dfa86d;
+
+  /* Keyboard focus & motion */
+  --color-focus: #c8d6e6;
+  --ease-chamber: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 180ms;
+  --dur-medium: 420ms;
+}
+
+@theme inline {
+  --font-sans: var(--font-primary-sans), "DM Sans", system-ui, sans-serif;
+  --font-body: var(--font-primary-sans), "DM Sans", system-ui, sans-serif;
+  --font-condensed: var(--font-technical-condensed), "Barlow Semi Condensed", sans-serif;
+  --font-display: var(--font-technical-condensed), "Barlow Semi Condensed", sans-serif;
+  --font-mono: var(--font-system-mono), "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-void: var(--color-void);
+  --color-eyelid: var(--color-eyelid);
+  --color-obsidian: var(--color-obsidian);
+  --color-panel: var(--color-panel);
+  --color-elevated: var(--color-elevated);
+  --color-rule: var(--color-rule);
+  --color-rule-strong: var(--color-rule-strong);
+  --color-titanium: var(--color-titanium);
+  --color-ink: var(--color-ink);
+  --color-ink-secondary: var(--color-ink-secondary);
+  --color-ink-muted: var(--color-ink-muted);
+  --color-cta-bg: var(--color-cta-bg);
+  --color-cta-ink: var(--color-cta-ink);
+  --color-augmented: var(--color-augmented);
+  --color-adaptive: var(--color-adaptive);
+  --color-dependent: var(--color-dependent);
+  --color-focus: var(--color-focus);
+
+  --ease-chamber: var(--ease-chamber);
+}
+
+/* Map Sovereign Basalt & Optical Titanium tokens onto Astryx theme variables */
+@layer astryx-theme {
+  [data-astryx-theme="neutral"],
+  :root {
+    --font-family-body: var(--font-sans);
+    --font-family-heading: var(--font-condensed);
+    --font-family-code: var(--font-mono);
+
+    --color-background-body: var(--color-void);
+    --color-background-surface: var(--color-panel);
+    --color-background-card: rgba(15, 18, 24, 0.84);
+    --color-background-muted: rgba(25, 30, 40, 0.72);
+
+    --color-text-primary: var(--color-ink);
+    --color-text-secondary: var(--color-ink-secondary);
+    --color-text-disabled: var(--color-ink-muted);
+    --color-text-accent: var(--color-titanium);
+    --color-text-success: var(--color-augmented);
+    --color-text-warning: var(--color-dependent);
+    --color-text-info: var(--color-adaptive);
+
+    --color-accent: var(--color-cta-bg);
+    --color-on-accent: var(--color-cta-ink);
+    --color-success: var(--color-augmented);
+    --color-warning: var(--color-dependent);
+    --color-info: var(--color-adaptive);
+    --color-border: var(--color-rule);
+    --color-border-emphasized: var(--color-rule-strong);
+    --color-border-control: var(--color-rule-strong);
+
+    --focus-outline-color: var(--color-focus);
+    --focus-outline-width: 2px;
+    --focus-outline-offset: 2px;
+
+    --size-element-lg: 44px;
+    --radius-element: 2px;
+    --radius-inner: 2px;
+    --radius-container: 2px;
+
+    --ease-standard: var(--ease-chamber);
+    --ease-entrance: var(--ease-chamber);
+    --duration-fast: var(--dur-fast);
+    --duration-medium: var(--dur-medium);
+  }
+
+  /* Astryx SelectableCard & RadioIndicator Sovereign Basalt styling */
+  .astryx-selectable-card {
+    --selectable-card-ring-color: var(--color-augmented);
+    min-height: 44px;
+    border-radius: 2px;
+    background-color: rgba(15, 18, 24, 0.82);
+    border-color: var(--color-rule);
+    transition-property: background-color, border-color, box-shadow;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-chamber);
+  }
+
+  .astryx-selectable-card:hover:not([data-disabled="disabled"]) {
+    background-color: rgba(25, 30, 40, 0.9);
+    border-color: var(--color-rule-strong);
+  }
+
+  .astryx-selectable-card[data-selected="true"] {
+    --selectable-card-ring-color: rgba(120, 203, 191, 0.82);
+    background-color: rgba(120, 203, 191, 0.08);
+    border-color: rgba(120, 203, 191, 0.62);
+  }
+
+  .astryx-radio-indicator {
+    border-color: var(--color-rule-strong);
+    background-color: transparent;
+  }
+
+  .astryx-radio-indicator[data-state="checked"] {
+    border-color: var(--color-augmented);
+    background-color: var(--color-augmented);
+    color: var(--color-void);
+  }
+
+  [data-accent="adaptive"] .astryx-selectable-card {
+    --selectable-card-ring-color: var(--color-adaptive);
+  }
+
+  [data-accent="adaptive"] .astryx-selectable-card[data-selected="true"] {
+    --selectable-card-ring-color: rgba(164, 179, 236, 0.82);
+    background-color: rgba(164, 179, 236, 0.09);
+    border-color: rgba(164, 179, 236, 0.65);
+  }
+
+  [data-accent="adaptive"] .astryx-radio-indicator[data-state="checked"] {
+    border-color: var(--color-adaptive);
+    background-color: var(--color-adaptive);
+    color: var(--color-void);
+  }
+
+  .astryx-field-label {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-ink-secondary);
+  }
+
+  .astryx-divider {
+    border-color: var(--color-rule);
+  }
+
+  .astryx-divider[data-variant="strong"] {
+    border-color: var(--color-rule-strong);
+  }
+
+  /* Directional architectural scrim — keeps text readable while preserving 3D facility depth */
+  .chamber-wing-backdrop {
+    background-image:
+      linear-gradient(
+        180deg,
+        rgba(11, 13, 17, 0.86) 0%,
+        rgba(11, 13, 17, 0.28) 26%,
+        rgba(11, 13, 17, 0.34) 72%,
+        rgba(11, 13, 17, 0.88) 100%
+      ),
+      radial-gradient(
+        ellipse 64% 68% at 50% 48%,
+        rgba(11, 13, 17, 0.56) 0%,
+        rgba(11, 13, 17, 0.14) 68%,
+        rgba(11, 13, 17, 0.62) 100%
+      );
+  }
+
+  /* Hairline isometric schematic dark palette mapped to Sovereign Basalt */
+  [data-hairline] {
+    --hairline-plate: rgba(15, 18, 24, 0.78);
+    --hairline-edge: #6f7a88;
+    --hairline-mid: #3a424e;
+    --hairline-lo: #232830;
+  }
+
+  /* Astryx Button hierarchy calibration for dark Sovereign Basalt contrast */
+  .astryx-button {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+    white-space: nowrap;
+    transition-property: background-color, border-color, color, transform, opacity;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-chamber);
+  }
+
+  .astryx-button[data-size="lg"] {
+    min-height: 44px;
+    padding-inline: 24px;
+  }
+
+  .astryx-button[data-variant="primary"] {
+    background-color: var(--color-cta-bg);
+    color: var(--color-cta-ink);
+    border: 1px solid var(--color-cta-bg);
+  }
+
+  .astryx-button[data-variant="primary"]:hover:not([aria-disabled="true"]) {
+    background-color: var(--color-ink);
+    border-color: var(--color-ink);
+  }
+
+  .astryx-button[data-variant="secondary"] {
+    background-color: var(--color-panel);
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule-strong);
+  }
+
+  .astryx-button[data-variant="secondary"]:hover:not([aria-disabled="true"]) {
+    background-color: var(--color-elevated);
+    border-color: var(--color-titanium);
+  }
+
+  .astryx-button[data-variant="ghost"] {
+    background-color: transparent;
+    color: var(--color-ink-secondary);
+    border: 1px solid transparent;
+  }
+
+  .astryx-button[data-variant="ghost"]:hover:not([aria-disabled="true"]) {
+    background-color: var(--color-elevated);
+    color: var(--color-ink);
+    border-color: var(--color-rule);
+  }
+
+  .astryx-button[data-is-pressed="true"]:not([aria-disabled="true"]),
+  .astryx-button:active:not([aria-disabled="true"]) {
+    transform: scale(0.985);
+  }
+
+  /* Guarantee >=44px touch targets and crisp contrast for Astryx Breadcrumb items */
+  .astryx-breadcrumb-item a,
+  .astryx-breadcrumb-item button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 8px;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-ink-secondary);
+    white-space: nowrap;
+    border-radius: 2px;
+    transition: color var(--dur-fast) var(--ease-chamber),
+      background-color var(--dur-fast) var(--ease-chamber);
+  }
+
+  .astryx-breadcrumb-item a:hover,
+  .astryx-breadcrumb-item button:hover {
+    color: var(--color-ink);
+    background-color: var(--color-elevated);
+  }
+
+  .astryx-breadcrumb-item a:active,
+  .astryx-breadcrumb-item button:active {
+    transform: scale(0.985);
+  }
+
+  .astryx-breadcrumb-item span[aria-current="page"] {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding-inline: 8px;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-ink);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .astryx-button,
+    .astryx-selectable-card,
+    .astryx-breadcrumb-item a,
+    .astryx-breadcrumb-item button {
+      transition: none;
+    }
+  }
+}

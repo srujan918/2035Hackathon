@@ -285,11 +285,10 @@ export function WakingSequence({
         }}
       />
 
-      {/* Organic curved eyelid darkness aperture (starts 100% solid #000000) */}
+      {/* Organic curved eyelid darkness aperture (starts 100% solid deep obsidian) */}
       <div
         ref={eyelidRef}
-        className="absolute inset-0 will-change-[opacity]"
-        style={{ background: "#000000" }}
+        className="absolute inset-0 bg-eyelid will-change-[opacity]"
       />
     </div>
   );
